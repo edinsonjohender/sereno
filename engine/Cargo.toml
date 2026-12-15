@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 
-# The engine does no input or output: no window, no pseudo-terminal, no clipboard, no Tauri.
+# The engine does no input or output: no window, no pseudo-terminal, no clipboard.
 # It is given bytes and intentions and answers with bytes and frames.
 [dependencies]
 sereno_core = { path = "../impl" }
