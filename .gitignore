@@ -1,0 +1,7 @@
+# Attempts and metrics: local history, not part of the project.
+.pacto/
+target/
+# Secrets live in the environment. `.env.example` lists their names.
+.env
+target-bench/
+target-next/

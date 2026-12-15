@@ -1,0 +1,76 @@
+module selection
+
+// Text picked with the pointer. A place is a line and a column; lines are counted from the first
+// one the terminal ever showed, so that a place stays on its text when the window moves over
+// the history or new lines push the old ones up. What is proved: a row and its line go back
+// and forth without loss, a selection always runs forwards, and the columns picked on a line
+// are always columns the screen has.
+
+// The line a row of the window is on, when `pushed` lines have left by the top and the window
+// looks `offset` lines back.
+op line_of(pushed: u64 where value <= 1_000_000_000_000_000, offset: u32, row: u16 where value <= 999) -> (line: u64)
+  requires: offset <= pushed
+  ensures: line == pushed - offset + row
+
+// The row of the window a line is on, when it is on the window at all.
+op row_of(line: u64 where value <= 2_000_000_000_000_000, pushed: u64 where value <= 1_000_000_000_000_000, offset: u32, rows: u16 where value >= 1 && value <= 1_000) -> (shown: bool, row: u16)
+  requires: offset <= pushed
+  ensures: shown ==> row < rows
+  ensures: shown ==> pushed - offset + row == line
+  ensures: line < pushed - offset ==> !shown
+  ensures: line >= pushed - offset && line - (pushed - offset) < rows ==> shown
+  ensures: line >= pushed - offset && line - (pushed - offset) >= rows ==> !shown
+
+// The two ends of a selection, the earlier one first, whichever way it was dragged.
+op ordered(a_line: u64, a_col: u16, b_line: u64, b_col: u16) -> (first_line: u64, first_col: u16, last_line: u64, last_col: u16)
+  ensures: first_line < last_line || (first_line == last_line && first_col <= last_col)
+  ensures: (a_line < b_line || (a_line == b_line && a_col <= b_col)) ==> (first_line == a_line && first_col == a_col && last_line == b_line && last_col == b_col)
+  ensures: (a_line > b_line || (a_line == b_line && a_col > b_col)) ==> (first_line == b_line && first_col == b_col && last_line == a_line && last_col == a_col)
+
+// The columns of `line` that a selection takes, both ends counted: from its first column on the
+// first line, to its last on the last, and whole lines in between.
+op columns(line: u64, first_line: u64, first_col: u16, last_line: u64, last_col: u16, cols: u16 where value >= 1 && value <= 1_000) -> (any: bool, from: u16, to: u16)
+  requires: (first_line < last_line || (first_line == last_line && first_col <= last_col)) && first_col < cols && last_col < cols
+  ensures: line < first_line ==> !any
+  ensures: line > last_line ==> !any
+  ensures: line >= first_line && line <= last_line ==> any
+  ensures: any ==> (from <= to && to < cols)
+  ensures: any && line == first_line ==> from == first_col
+  ensures: any && line > first_line ==> from == 0
+  ensures: any && line == last_line ==> to == last_col
+  ensures: any && line < last_line ==> to == cols - 1
+
+// A letter, a digit, or one of `- . / : ? @`; and every character past ASCII.
+op ranged(code: u32 where value <= 1_114_111) -> (word: bool)
+  ensures: code >= 128 ==> word
+  ensures: code >= 45 && code <= 58 ==> word
+  ensures: code >= 63 && code <= 90 ==> word
+  ensures: code >= 97 && code <= 122 ==> word
+  ensures: code < 45 ==> !word
+  ensures: code >= 59 && code <= 62 ==> !word
+  ensures: code >= 91 && code <= 96 ==> !word
+  ensures: code >= 123 && code <= 127 ==> !word
+
+// One of `# % & + = \ _ ~`.
+op sign(code: u32 where value <= 1_114_111) -> (word: bool)
+  ensures: code == 35 || code == 37 || code == 38 || code == 43 ==> word
+  ensures: code == 61 || code == 92 || code == 95 || code == 126 ==> word
+  ensures: code != 35 && code != 37 && code != 38 && code != 43 && code != 61 && code != 92 && code != 95 && code != 126 ==> !word
+// What a character is, for a double click that picks a word: 0 a blank, 1 part of a word, 2 a
+// sign that stands alone. Letters, digits and every character past ASCII are part of a word,
+// and so are the signs that paths, addresses and options are written with, so that one of
+// those is picked whole.
+op kind(code: u32 where value <= 1_114_111) -> (kind: u8 where value <= 2)
+  uses: ranged, sign
+  ensures: code == 0 || code == 32 ==> kind == 0
+  ensures: code >= 128 ==> kind == 1
+  ensures: code >= 45 && code <= 58 ==> kind == 1
+  ensures: code >= 63 && code <= 90 ==> kind == 1
+  ensures: code >= 97 && code <= 122 ==> kind == 1
+  ensures: code == 35 || code == 37 || code == 38 || code == 43 || code == 61 ==> kind == 1
+  ensures: code == 92 || code == 95 || code == 126 ==> kind == 1
+  ensures: code >= 1 && code <= 31 ==> kind == 2
+  ensures: code == 33 || code == 34 || code == 36 || (code >= 39 && code <= 42) || code == 44 ==> kind == 2
+  ensures: code == 59 || code == 60 || code == 62 || code == 91 || code == 93 || code == 94 || code == 96 ==> kind == 2
+  ensures: code >= 123 && code <= 125 ==> kind == 2
+  ensures: code == 127 ==> kind == 2

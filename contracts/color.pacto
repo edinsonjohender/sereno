@@ -1,0 +1,18 @@
+module color
+
+// The 240 fixed colours of the 256-colour palette. The first 16 belong to the theme, not to arithmetic.
+
+// One step of the 6x6x6 cube.
+op level(step: u8 where value < 6) -> (intensity: u8)
+  ensures: step == 0 ==> intensity == 0
+  ensures: step > 0 ==> intensity == 55 + 40 * step
+
+op indexed(index: u8 where value >= 16) -> (red: u8, green: u8, blue: u8)
+  uses: level
+  ensures: index < 232 && (index - 16) / 36 == 0 ==> red == 0
+  ensures: index < 232 && (index - 16) / 36 > 0 ==> red == 55 + 40 * ((index - 16) / 36)
+  ensures: index < 232 && (index - 16) / 6 % 6 == 0 ==> green == 0
+  ensures: index < 232 && (index - 16) / 6 % 6 > 0 ==> green == 55 + 40 * ((index - 16) / 6 % 6)
+  ensures: index < 232 && (index - 16) % 6 == 0 ==> blue == 0
+  ensures: index < 232 && (index - 16) % 6 > 0 ==> blue == 55 + 40 * ((index - 16) % 6)
+  ensures: index >= 232 ==> red == 8 + 10 * (index - 232) && green == red && blue == red

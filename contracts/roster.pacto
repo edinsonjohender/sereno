@@ -1,0 +1,35 @@
+module roster
+
+// The list of terminals in the main window: which card a point is on, where every card goes
+// when one is dragged, and what a terminal may be called. What is proved: a drag never loses a
+// card or sends one off the list, and a name is never too long, never starts with a space and
+// never holds a character that cannot be shown.
+
+// The card a point is on, counted from 0. Cards start at `first` and come every `step` pixels;
+// above the first is the first, past the last is the last.
+op slot(at: u32 where value <= 100_000, first: u32 where value <= 100_000, step: u32 where value >= 1 && value <= 1_000, count: u16 where value >= 1 && value <= 1_000) -> (index: u16)
+  ensures: index < count
+  ensures: at < first ==> index == 0
+  ensures: at >= first && (at - first) / step < count ==> index == (at - first) / step
+  ensures: at >= first && (at - first) / step >= count ==> index == count - 1
+
+// Where the card at `position` is after the card at `from` is dragged to `to`. The dragged card
+// lands on `to`; the cards between move one place towards where it was; the rest stay.
+op moved(position: u16, from: u16, to: u16, count: u16 where value >= 1 && value <= 1_000) -> (place: u16)
+  requires: position < count && from < count && to < count
+  ensures: place < count
+  ensures: position == from ==> place == to
+  ensures: from < to && position > from && position <= to ==> place == position - 1
+  ensures: from > to && position >= to && position < from ==> place == position + 1
+  ensures: position < from && position < to ==> place == position
+  ensures: position > from && position > to ==> place == position
+
+// Whether the character `code` may be added to a name that has `length` characters. A name has
+// at most 32, does not start with a space, and holds no control character.
+op accepts(length: u16 where value <= 32, code: u32 where value <= 1_114_111) -> (taken: bool)
+  ensures: length >= 32 ==> !taken
+  ensures: code < 32 ==> !taken
+  ensures: code >= 127 && code < 160 ==> !taken
+  ensures: length == 0 && code == 32 ==> !taken
+  ensures: length < 32 && code > 32 && (code < 127 || code >= 160) ==> taken
+  ensures: length >= 1 && length < 32 && code == 32 ==> taken

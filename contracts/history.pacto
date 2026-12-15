@@ -1,0 +1,46 @@
+module history
+
+// Lines that scrolled off the top are kept in a ring of fixed capacity.
+// What is proved: every position handed to the shell is inside the ring or inside the screen.
+
+type Rows = u32 where value >= 1 && value <= 1_000
+
+entity Ring
+  capacity: u32 where value >= 1 && value <= 1_000_000
+  head: u32
+  len: u32
+  invariant: head < capacity
+  invariant: len <= capacity
+
+op empty(capacity: u32 where value >= 1 && value <= 1_000_000) -> (ring: Ring)
+  ensures: ring.capacity == capacity && ring.head == 0 && ring.len == 0
+
+// Where a new line is stored. A full ring gives up its oldest line.
+op push(ring: Ring) -> (after: Ring, slot: u32)
+  ensures: slot < ring.capacity
+  ensures: after.capacity == ring.capacity
+  ensures: ring.len < ring.capacity ==> slot == (ring.head + ring.len) % ring.capacity && after.head == ring.head && after.len == ring.len + 1
+  ensures: ring.len == ring.capacity ==> slot == ring.head && after.head == (ring.head + 1) % ring.capacity && after.len == ring.len
+
+// Where the line number `index` is, counting from the oldest.
+op at(ring: Ring, index: u32) -> (slot: u32)
+  requires: index < ring.len
+  ensures: slot < ring.capacity
+  ensures: slot == (ring.head + index) % ring.capacity
+
+// How far back the window looks after the wheel moves it. `back` is towards older lines.
+op scroll(ring: Ring, offset: u32, lines: u32 where value <= 1_000_000, back: bool) -> (next: u32)
+  requires: offset <= ring.len
+  ensures: next <= ring.len
+  ensures: back && offset + lines <= ring.len ==> next == offset + lines
+  ensures: back && offset + lines > ring.len ==> next == ring.len
+  ensures: !back && lines <= offset ==> next == offset - lines
+  ensures: !back && lines > offset ==> next == 0
+
+// What a row of the window shows when it looks `offset` lines back: a line of the ring or a row of the screen.
+op visible(ring: Ring, offset: u32, rows: Rows, row: u32) -> (old: bool, index: u32)
+  requires: offset <= ring.len
+  requires: row < rows
+  ensures: old == (row < offset)
+  ensures: old ==> index < ring.len && index == ring.len - offset + row
+  ensures: !old ==> index < rows && index == row - offset

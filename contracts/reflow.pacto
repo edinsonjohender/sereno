@@ -1,0 +1,28 @@
+module reflow
+
+// A screen that changes width: a line too long for it goes on the rows below, and comes back
+// together when there is room again. The engine joins and cuts the cells; how many rows a line
+// takes, where a cell of it lands and which lines the screen shows afterwards is decided here.
+// What is proved: no cell is lost or put twice, and the cursor is on the screen that results.
+
+// The rows a line of `length` cells takes on a screen `cols` wide. An empty line takes one.
+op rows_for(length: u32 where value <= 10_000_000, cols: u16 where value >= 1 && value <= 1_000) -> (count: u32)
+  ensures: count >= 1
+  ensures: count * cols >= length
+  ensures: length == 0 ==> count == 1
+  ensures: length >= 1 ==> (count - 1) * cols < length
+
+// The row of its line and the column a cell lands on, by its place in the line.
+op landing(place: u32 where value <= 10_000_000, cols: u16 where value >= 1 && value <= 1_000) -> (row: u32, col: u16)
+  ensures: col < cols
+  ensures: row * cols + col == place
+
+// The first line the screen shows, of `total`, when the cursor is on line `cursor` and the screen
+// has `rows`. It shows the last lines; when the cursor is above them, it starts at the cursor.
+op window(total: u32 where value >= 1 && value <= 10_000_000, rows: u16 where value >= 1 && value <= 1_000, cursor: u32) -> (start: u32)
+  requires: cursor < total
+  ensures: start <= cursor
+  ensures: cursor < start + rows
+  ensures: total <= rows ==> start == 0
+  ensures: total > rows && cursor >= total - rows ==> start == total - rows
+  ensures: total > rows && cursor < total - rows ==> start == cursor

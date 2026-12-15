@@ -1,0 +1,57 @@
+module reading
+
+// A file read beside the terminal. Reading the text and giving it colours is the engine's; how
+// the window is divided between the terminal and the panel, how far the text is scrolled and
+// where it goes to show a line is decided here. What is proved: neither side is ever left with
+// less than its least, the text never scrolls past its ends, a line asked for is always on
+// the panel afterwards, and the mark of the scroll bar never leaves its track.
+
+// The columns the panel takes of `cols`, given `share` thousandths of them. One column is the
+// line between the two, and each side keeps at least `least`. With no room for that the panel
+// takes none: it is not shown.
+op divide(cols: u32 where value <= 10_000, share: u32 where value <= 1_000, least: u32 where value >= 1 && value <= 100) -> (panel: u32)
+  ensures: cols < 2 * least + 1 ==> panel == 0
+  ensures: cols >= 2 * least + 1 ==> panel >= least
+  ensures: cols >= 2 * least + 1 ==> panel + least + 1 <= cols
+
+// The share that puts the line between the two at column `at`, counted from the left: what is
+// right of it is the panel's.
+op portion(at: u32 where value <= 10_000, cols: u32 where value >= 1 && value <= 10_000) -> (share: u32 where value <= 1_000)
+  ensures: at + 1 >= cols ==> share == 0
+  ensures: at + 1 < cols ==> share == (cols - at - 1) * 1000 / cols
+
+// The first line shown after moving `by` lines, down or up, in a text of `total` lines on a
+// panel of `rows`. It stops at either end.
+op scroll(top: u32 where value <= 10_000_000, by: u32 where value <= 10_000_000, down: bool, total: u32 where value <= 10_000_000, rows: u32 where value >= 1 && value <= 1_000) -> (next: u32)
+  ensures: total <= rows ==> next == 0
+  ensures: total > rows ==> next <= total - rows
+  ensures: !down ==> next <= top
+  ensures: down && top + by + rows <= total ==> next == top + by
+  ensures: !down && by <= top && top - by + rows <= total ==> next == top - by
+
+// The first line shown so that `line` is on the panel. A line already there moves nothing;
+// another is put a third of the way down.
+op reveal(line: u32 where value <= 10_000_000, top: u32 where value <= 10_000_000, total: u32 where value >= 1 && value <= 10_000_000, rows: u32 where value >= 1 && value <= 1_000) -> (next: u32)
+  requires: line < total
+  ensures: next <= line && line < next + rows
+  ensures: total <= rows ==> next == 0
+  ensures: total > rows ==> next <= total - rows
+  ensures: top <= line && line < top + rows && top + rows <= total ==> next == top
+
+// How many digits the number of the last line takes: the width of the column of numbers.
+op gutter(total: u32 where value <= 10_000_000) -> (digits: u32 where value >= 1 && value <= 8)
+  ensures: total < 10 ==> digits == 1
+  ensures: total >= 10 && total < 100 ==> digits == 2
+  ensures: total >= 100 && total < 1_000 ==> digits == 3
+  ensures: total >= 1_000 && total < 10_000 ==> digits == 4
+  ensures: total >= 10_000 && total < 100_000 ==> digits == 5
+  ensures: total >= 100_000 && total < 1_000_000 ==> digits == 6
+  ensures: total >= 1_000_000 && total < 10_000_000 ==> digits == 7
+  ensures: total == 10_000_000 ==> digits == 8
+
+// The mark of the scroll bar on a track of `track` pixels: where it starts and how long it is.
+op thumb(top: u64 where value <= 10_000_000, total: u64 where value >= 1 && value <= 10_000_000, rows: u64 where value >= 1 && value <= 1_000, track: u64 where value <= 100_000) -> (start: u64, length: u64)
+  requires: top + rows <= total
+  ensures: start + length <= track
+  ensures: track >= 8 ==> length >= 8
+  ensures: top == 0 ==> start == 0

@@ -1,0 +1,23 @@
+[project]
+name = "sereno_core"
+version = "0.1.0"
+
+# How bodies are written when an operation has none. Leave it out to submit them yourself or through MCP.
+# [generator]
+# command = "my-model-command"   # reads the prompt on stdin, prints {"body": "..."}
+# model = "name-of-the-model"
+
+[limits]
+function_lines = 40          # per generated function
+complexity = 10              # cyclomatic, per generated function
+patch_growth = 15            # lines a retry may add over the previous attempt
+attempts = 5                 # per operation, before a person must look
+contract_lines = 200         # per contract file
+operations_per_module = 20
+
+# The architecture: one layer, and it may touch nothing. Everything that reaches the outside world
+# (the pseudo-terminal, the window, the keyboard, the clipboard) is in shell/.
+[[layer]]
+name = "core"
+modules = ["utf8", "parser", "params", "cursor", "edit", "history", "color", "layout", "usage", "roster", "selection", "finding", "reflow", "reading"]
+effects = []

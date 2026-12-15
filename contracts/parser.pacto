@@ -1,0 +1,118 @@
+module parser
+
+// The state machine that tells text from control sequences, after the DEC VT500 parser.
+// It is fed one scalar value at a time and answers what the terminal must do with it.
+// What is proved: it is total, it follows this table exactly, and no input can leave it stuck.
+
+type Scalar = u32 where value <= 1_114_111
+// 0 ground, 1 escape, 2 escape intermediate, 3 csi entry, 4 csi param, 5 csi intermediate,
+// 6 csi ignore, 7 operating system command, 8 any other string, ignored to its end.
+type State = u8 where value <= 8
+// 0 nothing, 1 print, 2 execute a control, 3 clear what was collected, 4 collect, 5 parameter,
+// 6 escape dispatch, 7 csi dispatch, 8 command starts, 9 command text, 10 command ends.
+type Action = u8 where value <= 10
+
+op ground(c: Scalar) -> (next: State, action: Action)
+  ensures: next == 0
+  ensures: c < 32 ==> action == 2
+  ensures: c == 127 ==> action == 0
+  ensures: c >= 32 && c != 127 ==> action == 1
+
+// The characters that open a string after an escape: device control, start of string, privacy, application.
+op opens_string(c: Scalar) -> (yes: bool)
+  ensures: yes == (c == 80 || c == 88 || c == 94 || c == 95)
+
+op escape(c: Scalar) -> (next: State, action: Action)
+  uses: opens_string
+  ensures: c < 32 ==> next == 1 && action == 2
+  ensures: c >= 32 && c <= 47 ==> next == 2 && action == 4
+  ensures: c == 91 ==> next == 3 && action == 0
+  ensures: c == 93 ==> next == 7 && action == 8
+  ensures: c == 80 || c == 88 || c == 94 || c == 95 ==> next == 8 && action == 0
+  ensures: c >= 48 && c <= 126 && c != 91 && c != 93 && c != 80 && c != 88 && c != 94 && c != 95 ==> next == 0 && action == 6
+  ensures: c == 127 ==> next == 1 && action == 0
+  ensures: c > 127 ==> next == 0 && action == 0
+
+op escape_intermediate(c: Scalar) -> (next: State, action: Action)
+  ensures: c < 32 ==> next == 2 && action == 2
+  ensures: c >= 32 && c <= 47 ==> next == 2 && action == 4
+  ensures: c >= 48 && c <= 126 ==> next == 0 && action == 6
+  ensures: c == 127 ==> next == 2 && action == 0
+  ensures: c > 127 ==> next == 0 && action == 0
+
+op csi_entry(c: Scalar) -> (next: State, action: Action)
+  ensures: c < 32 ==> next == 3 && action == 2
+  ensures: c >= 32 && c <= 47 ==> next == 5 && action == 4
+  ensures: c >= 48 && c <= 59 ==> next == 4 && action == 5
+  ensures: c >= 60 && c <= 63 ==> next == 4 && action == 4
+  ensures: c >= 64 && c <= 126 ==> next == 0 && action == 7
+  ensures: c == 127 ==> next == 3 && action == 0
+  ensures: c > 127 ==> next == 6 && action == 0
+
+op csi_param(c: Scalar) -> (next: State, action: Action)
+  ensures: c < 32 ==> next == 4 && action == 2
+  ensures: c >= 32 && c <= 47 ==> next == 5 && action == 4
+  ensures: c >= 48 && c <= 59 ==> next == 4 && action == 5
+  ensures: c >= 60 && c <= 63 ==> next == 6 && action == 0
+  ensures: c >= 64 && c <= 126 ==> next == 0 && action == 7
+  ensures: c == 127 ==> next == 4 && action == 0
+  ensures: c > 127 ==> next == 6 && action == 0
+
+op csi_intermediate(c: Scalar) -> (next: State, action: Action)
+  ensures: c < 32 ==> next == 5 && action == 2
+  ensures: c >= 32 && c <= 47 ==> next == 5 && action == 4
+  ensures: c >= 48 && c <= 63 ==> next == 6 && action == 0
+  ensures: c >= 64 && c <= 126 ==> next == 0 && action == 7
+  ensures: c == 127 ==> next == 5 && action == 0
+  ensures: c > 127 ==> next == 6 && action == 0
+
+op csi_ignore(c: Scalar) -> (next: State, action: Action)
+  ensures: c < 32 ==> next == 6 && action == 2
+  ensures: c >= 64 && c <= 126 ==> next == 0 && action == 0
+  ensures: c >= 32 && (c < 64 || c > 126) ==> next == 6 && action == 0
+
+// A command such as the window title. The bell ends it; so does the escape that `interrupt` handles.
+op command(c: Scalar) -> (next: State, action: Action)
+  ensures: c == 7 ==> next == 0 && action == 10
+  ensures: c < 32 && c != 7 ==> next == 7 && action == 0
+  ensures: c >= 32 ==> next == 7 && action == 9
+
+// What ends or cancels a sequence from any state: escape, cancel, substitute.
+// The C1 controls (128 to 159) are not used in UTF-8 and are dropped where they are.
+op interrupt(state: State, c: Scalar where value == 27 || value == 24 || value == 26 || (value >= 128 && value <= 159)) -> (next: State, action: Action)
+  ensures: c >= 128 ==> next == state && action == 0
+  ensures: c == 27 && state == 7 ==> next == 1 && action == 10
+  ensures: c == 27 && state != 7 ==> next == 1 && action == 3
+  ensures: c < 27 && state == 7 ==> next == 0 && action == 10
+  ensures: c < 27 && state != 7 ==> next == 0 && action == 2
+
+op early(state: State where value <= 3, c: Scalar) -> (next: State, action: Action)
+  uses: ground, escape, escape_intermediate, csi_entry
+  ensures: state == 0 ==> next == 0
+  ensures: state == 0 && c >= 32 && c != 127 ==> action == 1
+  ensures: action == 1 ==> state == 0
+  ensures: action == 7 ==> state == 3 && c >= 64 && c <= 126 && next == 0
+  ensures: action != 10
+  ensures: next == 8 ==> state == 1
+
+op late(state: State where value >= 4, c: Scalar) -> (next: State, action: Action)
+  uses: csi_param, csi_intermediate, csi_ignore, command
+  ensures: action != 1
+  ensures: action == 7 ==> state <= 5 && c >= 64 && c <= 126 && next == 0
+  ensures: state == 8 ==> next == 8 && action == 0
+  ensures: action == 10 ==> state == 7 && c == 7 && next == 0
+  ensures: action == 9 ==> state == 7
+
+// One scalar value through the machine.
+op advance(state: State, c: Scalar) -> (next: State, action: Action)
+  uses: interrupt, early, late
+  // Text is printed, and only from the ground state.
+  ensures: state == 0 && c >= 32 && c != 127 && (c < 128 || c > 159) ==> next == 0 && action == 1
+  ensures: action == 1 ==> state == 0
+  // No state holds the terminal: an escape always starts over, cancel always returns to text.
+  ensures: c == 27 ==> next == 1
+  ensures: c == 24 || c == 26 ==> next == 0
+  // A sequence is dispatched only by its final character.
+  ensures: action == 7 ==> state >= 3 && state <= 5 && c >= 64 && c <= 126 && next == 0
+  // A command is never left open by what ends it.
+  ensures: action == 10 ==> state == 7 && next != 7

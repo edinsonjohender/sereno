@@ -1,0 +1,52 @@
+module edit
+
+// Which cells an erase, an insert or a delete touches. The shell moves the cells; the ranges come
+// from here. What is proved: every range is inside the screen, whatever number a program sends.
+// Ranges are half open: `from` is the first cell touched, `to` the first one that is not.
+
+// Erase in line. 0: cursor to end, 1: start to cursor, 2: the whole line. Anything else: nothing.
+op line(screen: cursor.Screen, mode: u16) -> (from: u16, to: u16)
+  ensures: from <= to && to <= screen.cols
+  ensures: mode == 0 ==> from == screen.col && to == screen.cols
+  ensures: mode == 1 ==> from == 0 && to == screen.col + 1
+  ensures: mode == 2 ==> from == 0 && to == screen.cols
+  ensures: mode > 2 ==> from == to
+
+// Erase `n` characters from the cursor, 0 meaning 1, without moving anything.
+op characters(screen: cursor.Screen, n: u16) -> (from: u16, to: u16)
+  ensures: from == screen.col && from < to && to <= screen.cols
+  ensures: n == 0 ==> to == screen.col + 1
+  ensures: n > 0 && screen.col + n <= screen.cols ==> to == screen.col + n
+  ensures: screen.col + n > screen.cols ==> to == screen.cols
+
+// How many cells an insert or a delete of `n` characters shifts in from the cursor, 0 meaning 1.
+op shift(screen: cursor.Screen, n: u16) -> (count: u16)
+  ensures: count >= 1 && screen.col + count <= screen.cols
+  ensures: n == 0 ==> count == 1
+  ensures: n > 0 && screen.col + n <= screen.cols ==> count == n
+  ensures: screen.col + n > screen.cols ==> count == screen.cols - screen.col
+
+// How many lines an insert or a delete of `n` lines moves, from the cursor to the end of the region.
+// Outside the region nothing moves.
+op lines(screen: cursor.Screen, n: u16) -> (count: u16)
+  ensures: screen.row < screen.top || screen.row > screen.bottom ==> count == 0
+  ensures: screen.row >= screen.top && screen.row <= screen.bottom ==> count >= 1 && screen.row + count <= screen.bottom + 1
+  ensures: screen.row >= screen.top && screen.row <= screen.bottom && n == 0 ==> count == 1
+  ensures: screen.row >= screen.top && screen.row + n <= screen.bottom + 1 && n > 0 ==> count == n
+  ensures: screen.row >= screen.top && screen.row <= screen.bottom && screen.row + n > screen.bottom + 1 ==> count == screen.bottom + 1 - screen.row
+
+// How many lines the region scrolls when asked for `n`, 0 meaning 1: never more than it has.
+op scrolled(screen: cursor.Screen, n: u16) -> (count: u16)
+  ensures: count >= 1 && count <= screen.bottom - screen.top + 1
+  ensures: n == 0 ==> count == 1
+  ensures: n > 0 && n <= screen.bottom - screen.top + 1 ==> count == n
+  ensures: n > screen.bottom - screen.top + 1 ==> count == screen.bottom - screen.top + 1
+
+// Erase in display. Whole rows from `first` to `last`, and the cells `from` to `to` of the cursor's row.
+// 0: cursor to end of screen, 1: start of screen to cursor, 2 and 3: everything. Anything else: nothing.
+op display(screen: cursor.Screen, mode: u16) -> (first: u16, last: u16, from: u16, to: u16)
+  ensures: first <= last && last <= screen.rows && from <= to && to <= screen.cols
+  ensures: mode == 0 ==> first == screen.row + 1 && last == screen.rows && from == screen.col && to == screen.cols
+  ensures: mode == 1 ==> first == 0 && last == screen.row && from == 0 && to == screen.col + 1
+  ensures: mode == 2 || mode == 3 ==> first == 0 && last == screen.rows && from == to
+  ensures: mode > 3 ==> first == last && from == to

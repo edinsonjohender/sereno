@@ -1,0 +1,54 @@
+module usage
+
+// Watching what each terminal costs. The application counts processor time; how much of the
+// machine that is, and for how long a terminal has been over its limit, is decided here.
+// What is proved: a share is never more than the whole, and a streak never loses count.
+
+// Parts in a thousand.
+type Permille = u32 where value <= 1_000
+// Time in units of 100 nanoseconds, as Windows counts it: up to more than a day.
+type Ticks = u64 where value <= 1_000_000_000_000
+
+// How much of `cores` processors `busy` time is, over `wall` time on the clock.
+op load(busy: Ticks, wall: u64 where value >= 1 && value <= 1_000_000_000_000, cores: u32 where value >= 1 && value <= 1_024) -> (share: Permille)
+  ensures: busy >= wall * cores ==> share == 1_000
+  ensures: busy < wall * cores ==> share == busy * 1_000 / (wall * cores)
+
+// How many samples in a row a terminal has been over `limit`. One sample under it starts again.
+op watch(streak: u8 where value <= 250, share: Permille, limit: Permille) -> (next: u8 where value <= 250)
+  ensures: share <= limit ==> next == 0
+  ensures: share > limit && streak < 250 ==> next == streak + 1
+  ensures: share > limit && streak == 250 ==> next == 250
+
+// The limit of one terminal: most of one processor, as a share of a machine with `cores`.
+// For one whose programs are already `behind` it is a quarter of that: programs put behind
+// get less of the processor, and that alone must not pass for having calmed down.
+op allowance(cores: u32 where value >= 1 && value <= 1_024, behind: bool) -> (limit: Permille)
+  ensures: limit >= 1
+  ensures: !behind && 800 / cores >= 1 ==> limit == 800 / cores
+  ensures: behind && 200 / cores >= 1 ==> limit == 200 / cores
+  ensures: !behind && 800 / cores < 1 ==> limit == 1
+  ensures: behind && 200 / cores < 1 ==> limit == 1
+
+// What the guard makes of a streak. `state` is 0 calm, 1 busy, 2 stuck: stuck after twenty
+// samples in a row. `behind` says whether its programs run behind everything else. What is
+// proved: they are behind exactly while the terminal is shown as stuck, and never when calm.
+op judge(streak: u8 where value <= 250) -> (state: u8 where value <= 2, behind: bool)
+  ensures: streak == 0 ==> state == 0
+  ensures: streak >= 1 && streak < 20 ==> state == 1
+  ensures: streak >= 20 ==> state == 2
+  ensures: state == 2 ==> behind
+  ensures: state != 2 ==> !behind
+
+// Whether a terminal with that many processes has a program running in it. A shell doing
+// nothing is two: itself and the console that hosts it.
+op occupied(processes: u32) -> (running: bool)
+  ensures: processes > 2 ==> running
+  ensures: processes <= 2 ==> !running
+
+// Whether closing everything asks first: it does while any terminal has a program running,
+// unless the person was already asked and said yes.
+op asks(running: u32, confirmed: bool) -> (ask: bool)
+  ensures: confirmed ==> !ask
+  ensures: !confirmed && running >= 1 ==> ask
+  ensures: !confirmed && running == 0 ==> !ask

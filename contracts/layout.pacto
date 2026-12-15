@@ -1,0 +1,46 @@
+module layout
+
+// Pixels to cells and back. The interface measures; what fits in a window and which cell the
+// pointer is on is decided here. What is proved: a window of any size gives a screen the terminal
+// accepts, and a pointer anywhere gives a cell that exists.
+
+type Pixels = u32 where value <= 100_000
+// One cell, in pixels.
+type Size = u32 where value >= 1 && value <= 1_000
+
+// How many cells of `cell` pixels fit in `space`: never fewer than `least`, never more than 1000.
+op fit(space: Pixels, cell: Size, least: u16 where value >= 1 && value <= 2) -> (count: u16 where value <= 1_000)
+  ensures: count >= least
+  ensures: space / cell < least ==> count == least
+  ensures: space / cell >= least && space / cell <= 1_000 ==> count == space / cell
+  ensures: space / cell > 1_000 ==> count == 1_000
+
+// The cell a pixel is in, counted from 1 as programs are told. Past the last cell is the last cell.
+op cell_at(pixel: Pixels, cell: Size, count: u16 where value >= 1 && value <= 1_000) -> (index: u16)
+  ensures: index >= 1 && index <= count
+  ensures: pixel / cell < count ==> index == pixel / cell + 1
+  ensures: pixel / cell >= count ==> index == count
+
+// The width of each of `count` things that share `space`: as wide as `most` when there is room,
+// and narrower, all the same, when there is not. Together they never take more than there is.
+op share(space: Pixels, count: u16 where value >= 1 && value <= 1_000, most: Size) -> (width: u32)
+  ensures: width <= most
+  ensures: width * count <= space
+  ensures: space / count >= most ==> width == most
+  ensures: space / count < most ==> width == space / count
+
+// The pixels a window needs to show `count` cells with `around` pixels of bars and margins.
+// What is proved: it is the way back from `fit`: that many pixels, less what is around, hold
+// exactly `count` cells.
+op span(count: u16 where value >= 1 && value <= 1_000, cell: Size, around: Pixels) -> (space: u32)
+  ensures: space == count * cell + around
+  ensures: space >= around
+  ensures: (space - around) / cell == count
+
+// The size of the letters after one step of zoom, in pixels: one more or one less, and never
+// outside what can be read and what fits.
+op zoom(size: u16 where value >= 8 && value <= 40, larger: bool) -> (next: u16 where value >= 8 && value <= 40)
+  ensures: larger && size < 40 ==> next == size + 1
+  ensures: larger && size == 40 ==> next == 40
+  ensures: !larger && size > 8 ==> next == size - 1
+  ensures: !larger && size == 8 ==> next == 8

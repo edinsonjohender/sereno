@@ -1,0 +1,17 @@
+module params
+
+// The numbers of a control sequence, such as the 12 and the 40 of `ESC [ 12 ; 40 H`.
+// A program can send as many digits and as many numbers as it likes; neither may overflow anything.
+
+type Param = u32 where value <= 65_535
+type Count = u8 where value <= 16
+
+// One more digit of a number. It stops at 65535 and never wraps around.
+op digit(current: Param, d: u8 where value <= 9) -> (next: Param)
+  ensures: current * 10 + d <= 65_535 ==> next == current * 10 + d
+  ensures: current * 10 + d > 65_535 ==> next == 65_535
+
+// Where the next number goes in a table of 16. Past the sixteenth, numbers are dropped.
+op slot(count: Count) -> (index: u8 where value < 16, stored: bool, after: Count)
+  ensures: count < 16 ==> stored && index == count && after == count + 1
+  ensures: count == 16 ==> !stored && after == 16

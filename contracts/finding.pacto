@@ -1,0 +1,24 @@
+module finding
+
+// Looking for text in what the terminal showed. Reading the text is the engine's; which match
+// comes next and where the window goes to show it is decided here. What is proved: the match
+// in front is always one that exists, going round at either end, and the window never looks
+// further back than the line it was asked to show.
+
+// The match after the one in front, of `count`: the next one, or the one before when not
+// `forward`. Past either end it goes round to the other.
+op step(current: u32, count: u32 where value >= 1 && value <= 10_000_000, forward: bool) -> (next: u32)
+  requires: current < count
+  ensures: next < count
+  ensures: forward && current + 1 < count ==> next == current + 1
+  ensures: forward && current + 1 == count ==> next == 0
+  ensures: !forward && current >= 1 ==> next == current - 1
+  ensures: !forward && current == 0 ==> next == count - 1
+
+// How many lines back the window looks to show `line` in its middle, when `pushed` lines have
+// left by the top. A line already near the bottom needs no looking back.
+op centred(line: u64 where value <= 2_000_000_000_000_000, pushed: u64 where value <= 1_000_000_000_000_000, rows: u16 where value >= 1 && value <= 1_000) -> (back: u64)
+  ensures: back <= pushed
+  ensures: line >= pushed + rows / 2 ==> back == 0
+  ensures: line < pushed + rows / 2 && line >= rows / 2 ==> back == pushed + rows / 2 - line
+  ensures: line < rows / 2 ==> back == pushed

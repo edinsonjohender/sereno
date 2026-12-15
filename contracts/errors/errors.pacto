@@ -1,0 +1,4 @@
+module errors
+
+// The single list of errors of this project. No operation of the terminal fails:
+// what a program sends is never an error, only something to show or to ignore.

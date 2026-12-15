@@ -1,0 +1,58 @@
+module utf8
+
+// Bytes from the program become Unicode scalar values, one byte at a time.
+// What is proved: nothing that is not a scalar value ever comes out, whatever bytes come in.
+
+type Byte = u8
+type Scalar = u32 where value <= 1_114_111 && (value < 55_296 || value > 57_343)
+// 0 nothing yet, 1 a scalar, 2 an invalid byte, 3 an invalid sequence: decode this same byte again.
+type Kind = u8 where value <= 3
+
+// A sequence in progress: `need` bytes still to come, `acc` what was read so far,
+// and the range the next byte must be in. The invariants are what makes the result a scalar.
+entity Decoder
+  need: u8 where value <= 3
+  acc: u32
+  low: u8 where value >= 128
+  high: u8 where value <= 191
+  invariant: low <= high
+  invariant: need == 0 ==> acc == 0 && low == 128 && high == 191
+  invariant: need == 1 ==> acc >= 2 && acc <= 17_407 && (acc < 864 || acc > 895) && low == 128 && high == 191
+  invariant: need == 2 ==> acc <= 271 && (acc == 0 ==> low >= 160) && (acc == 13 ==> high <= 159) && (acc >= 16 ==> low == 128 && high == 191)
+  invariant: need == 3 ==> acc <= 4 && (acc == 0 ==> low >= 144) && (acc == 4 ==> high <= 143)
+
+// The range of the byte that follows a lead byte: it rules out overlong forms, surrogates and what is past U+10FFFF.
+op bounds(lead: Byte where value >= 224 && value <= 244) -> (low: u8, high: u8)
+  ensures: lead == 224 ==> low == 160 && high == 191
+  ensures: lead == 237 ==> low == 128 && high == 159
+  ensures: lead == 240 ==> low == 144 && high == 191
+  ensures: lead == 244 ==> low == 128 && high == 143
+  ensures: lead != 224 && lead != 237 && lead != 240 && lead != 244 ==> low == 128 && high == 191
+
+// The first byte of a sequence.
+op start(byte: Byte) -> (after: Decoder, kind: Kind, scalar: Scalar)
+  uses: bounds
+  ensures: kind != 3
+  ensures: byte < 128 ==> kind == 1 && scalar == byte && after.need == 0
+  ensures: byte >= 128 && byte < 194 ==> kind == 2 && after.need == 0
+  ensures: byte >= 194 && byte < 224 ==> kind == 0 && after.need == 1 && after.acc == byte - 192
+  ensures: byte >= 224 && byte < 240 ==> kind == 0 && after.need == 2 && after.acc == byte - 224
+  ensures: byte >= 240 && byte < 245 ==> kind == 0 && after.need == 3 && after.acc == byte - 240
+  ensures: byte >= 245 ==> kind == 2 && after.need == 0
+
+// A byte in the middle of a sequence.
+op extend(decoder: Decoder, byte: Byte) -> (after: Decoder, kind: Kind, scalar: Scalar)
+  requires: decoder.need > 0
+  ensures: byte < decoder.low || byte > decoder.high ==> kind == 3 && after.need == 0
+  ensures: byte >= decoder.low && byte <= decoder.high && decoder.need == 1 ==> kind == 1 && scalar == decoder.acc * 64 + byte - 128 && after.need == 0
+  ensures: byte >= decoder.low && byte <= decoder.high && decoder.need > 1 ==> kind == 0 && after.need == decoder.need - 1 && after.acc == decoder.acc * 64 + byte - 128
+
+// One byte. After kind 3 the decoder is idle, and an idle decoder never answers 3:
+// decoding the same byte again always ends.
+op step(decoder: Decoder, byte: Byte) -> (after: Decoder, kind: Kind, scalar: Scalar)
+  uses: start, extend
+  ensures: decoder.need == 0 ==> kind != 3
+  ensures: kind == 3 ==> after.need == 0
+  ensures: decoder.need == 0 && byte < 128 ==> kind == 1 && scalar == byte
+  ensures: kind == 1 && decoder.need == 1 ==> scalar == decoder.acc * 64 + byte - 128
+  ensures: kind == 0 && decoder.need > 1 ==> after.need == decoder.need - 1

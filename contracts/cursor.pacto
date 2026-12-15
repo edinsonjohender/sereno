@@ -1,0 +1,159 @@
+module cursor
+
+// Where the next character goes. The grid of cells belongs to the shell; every position it is
+// given comes from here. What is proved: the cursor is always on the screen, whatever a program asks.
+
+type Rows = u16 where value >= 1 && value <= 1_000
+type Cols = u16 where value >= 2 && value <= 1_000
+
+// Rows and columns count from 0. `top` and `bottom` are the first and last row that scroll.
+// `pending` is the cursor resting on the last column after writing there: the next character wraps.
+entity Screen
+  rows: Rows
+  cols: Cols
+  row: u16
+  col: u16
+  top: u16
+  bottom: u16
+  pending: bool
+  invariant: row < rows
+  invariant: col < cols
+  invariant: top <= bottom
+  invariant: bottom < rows
+
+op fresh(rows: Rows, cols: Cols) -> (screen: Screen)
+  ensures: screen.rows == rows && screen.cols == cols && screen.row == 0 && screen.col == 0
+  ensures: screen.top == 0 && screen.bottom == rows - 1 && !screen.pending
+
+// A new size keeps the cursor on the screen and forgets the scrolling region.
+op resize(screen: Screen, rows: Rows, cols: Cols) -> (after: Screen)
+  ensures: after.rows == rows && after.cols == cols && after.top == 0 && after.bottom == rows - 1 && !after.pending
+  ensures: screen.row < rows ==> after.row == screen.row
+  ensures: screen.row >= rows ==> after.row == rows - 1
+  ensures: screen.col < cols ==> after.col == screen.col
+  ensures: screen.col >= cols ==> after.col == cols - 1
+
+// Up `n` rows, 0 meaning 1. Inside the scrolling region it stops at its top.
+op up(screen: Screen, n: u16) -> (after: Screen)
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: after.col == screen.col && !after.pending
+  ensures: screen.row == screen.top ==> after.row == screen.row
+  ensures: n == 0 && screen.row != screen.top && screen.row > 0 ==> after.row == screen.row - 1
+  ensures: n == 0 && screen.row == 0 ==> after.row == 0
+  ensures: n > 0 && screen.row >= screen.top && screen.row - n >= screen.top ==> after.row == screen.row - n
+  ensures: n > 0 && screen.row >= screen.top && screen.row - n < screen.top ==> after.row == screen.top
+  ensures: n > 0 && screen.row < screen.top && n <= screen.row ==> after.row == screen.row - n
+  ensures: n > 0 && screen.row < screen.top && n > screen.row ==> after.row == 0
+
+// Down `n` rows, 0 meaning 1. Inside the scrolling region it stops at its bottom.
+op down(screen: Screen, n: u16) -> (after: Screen)
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: after.col == screen.col && !after.pending
+  ensures: screen.row == screen.bottom ==> after.row == screen.row
+  ensures: n == 0 && screen.row != screen.bottom && screen.row + 1 < screen.rows ==> after.row == screen.row + 1
+  ensures: n == 0 && screen.row + 1 == screen.rows ==> after.row == screen.row
+  ensures: n > 0 && screen.row <= screen.bottom && screen.row + n <= screen.bottom ==> after.row == screen.row + n
+  ensures: n > 0 && screen.row <= screen.bottom && screen.row + n > screen.bottom ==> after.row == screen.bottom
+  ensures: n > 0 && screen.row > screen.bottom && screen.row + n < screen.rows ==> after.row == screen.row + n
+  ensures: n > 0 && screen.row > screen.bottom && screen.row + n >= screen.rows ==> after.row == screen.rows - 1
+
+op forward(screen: Screen, n: u16) -> (after: Screen)
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: after.row == screen.row && !after.pending
+  ensures: screen.col + 1 == screen.cols ==> after.col == screen.col
+  ensures: n == 0 && screen.col + 1 < screen.cols ==> after.col == screen.col + 1
+  ensures: n > 0 && screen.col + n < screen.cols ==> after.col == screen.col + n
+  ensures: screen.col + n >= screen.cols ==> after.col == screen.cols - 1
+
+op back(screen: Screen, n: u16) -> (after: Screen)
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: after.row == screen.row && !after.pending
+  ensures: screen.col == 0 ==> after.col == 0
+  ensures: n == 0 && screen.col > 0 ==> after.col == screen.col - 1
+  ensures: n > 0 && n <= screen.col ==> after.col == screen.col - n
+  ensures: n > screen.col ==> after.col == 0
+
+// To a row and a column counted from 1, as programs send them; 0 means 1. Past the edge is the edge.
+op to(screen: Screen, line: u16, column: u16) -> (after: Screen)
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: !after.pending
+  ensures: line == 0 ==> after.row == 0
+  ensures: line >= 1 && line <= screen.rows ==> after.row == line - 1
+  ensures: line > screen.rows ==> after.row == screen.rows - 1
+  ensures: column == 0 ==> after.col == 0
+  ensures: column >= 1 && column <= screen.cols ==> after.col == column - 1
+  ensures: column > screen.cols ==> after.col == screen.cols - 1
+
+op to_column(screen: Screen, column: u16) -> (after: Screen)
+  uses: to
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: after.row == screen.row && !after.pending
+  ensures: column == 0 ==> after.col == 0
+  ensures: column >= 1 && column <= screen.cols ==> after.col == column - 1
+  ensures: column > screen.cols ==> after.col == screen.cols - 1
+
+op to_line(screen: Screen, line: u16) -> (after: Screen)
+  uses: to
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: after.col == screen.col && !after.pending
+  ensures: line == 0 ==> after.row == 0
+  ensures: line >= 1 && line <= screen.rows ==> after.row == line - 1
+  ensures: line > screen.rows ==> after.row == screen.rows - 1
+
+op carriage_return(screen: Screen) -> (after: Screen)
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: after.row == screen.row && after.col == 0 && !after.pending
+
+// Down one row. On the last row of the region the cursor stays and the region scrolls up instead.
+op line_feed(screen: Screen) -> (after: Screen, scroll: bool)
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: after.col == screen.col && !after.pending
+  ensures: scroll == (screen.row == screen.bottom)
+  ensures: scroll ==> after.row == screen.row
+  ensures: !scroll && screen.row + 1 < screen.rows ==> after.row == screen.row + 1
+  ensures: !scroll && screen.row + 1 == screen.rows ==> after.row == screen.row
+
+// Up one row. On the first row of the region the cursor stays and the region scrolls down instead.
+op reverse_index(screen: Screen) -> (after: Screen, scroll: bool)
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: after.col == screen.col && !after.pending
+  ensures: scroll == (screen.row == screen.top)
+  ensures: scroll ==> after.row == screen.row
+  ensures: !scroll && screen.row > 0 ==> after.row == screen.row - 1
+  ensures: !scroll && screen.row == 0 ==> after.row == 0
+
+// To the next tab stop: every eighth column, or the last one.
+op tab(screen: Screen) -> (after: Screen)
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: after.row == screen.row && after.pending == screen.pending
+  ensures: (screen.col / 8 + 1) * 8 < screen.cols ==> after.col == (screen.col / 8 + 1) * 8
+  ensures: (screen.col / 8 + 1) * 8 >= screen.cols ==> after.col == screen.cols - 1
+
+// The rows that scroll, counted from 1 as programs send them; 0 means the first or the last row.
+// A region of fewer than two rows is not one: the whole screen scrolls. The cursor goes home.
+op region(screen: Screen, first: u16, last: u16) -> (after: Screen)
+  ensures: after.rows == screen.rows && after.cols == screen.cols
+  ensures: after.row == 0 && after.col == 0 && !after.pending
+  ensures: after.top < after.bottom || (after.top == 0 && after.bottom == screen.rows - 1)
+  ensures: first >= 1 && last >= 1 && first < last && last <= screen.rows ==> after.top == first - 1 && after.bottom == last - 1
+  ensures: first == 0 && last > 1 && last <= screen.rows ==> after.top == 0 && after.bottom == last - 1
+  ensures: first >= 1 && first < screen.rows && (last == 0 || last > screen.rows) ==> after.top == first - 1 && after.bottom == screen.rows - 1
+  ensures: first >= 1 && last >= 1 && first >= last ==> after.top == 0 && after.bottom == screen.rows - 1
+  ensures: first == 0 && (last <= 1 || last > screen.rows) ==> after.top == 0 && after.bottom == screen.rows - 1
+  ensures: first >= screen.rows ==> after.top == 0 && after.bottom == screen.rows - 1
+
+// Where a character of `width` columns is written, and where the cursor rests after it.
+// When it does not fit, or the cursor was pending, it goes to the start of the next row first:
+// `wrapped` says so, and `scroll` that the region has to scroll up before the cell is written.
+op place(screen: Screen, width: u16 where value >= 1 && value <= 2) -> (after: Screen, wrapped: bool, scroll: bool, row: u16, col: u16)
+  uses: line_feed
+  ensures: after.rows == screen.rows && after.cols == screen.cols && after.top == screen.top && after.bottom == screen.bottom
+  ensures: row < screen.rows && col + width <= screen.cols
+  ensures: wrapped == (screen.pending || screen.col + width > screen.cols)
+  ensures: !wrapped ==> row == screen.row && col == screen.col && !scroll
+  ensures: wrapped ==> col == 0 && scroll == (screen.row == screen.bottom)
+  ensures: wrapped && !scroll && screen.row + 1 < screen.rows ==> row == screen.row + 1
+  ensures: wrapped && (scroll || screen.row + 1 == screen.rows) ==> row == screen.row
+  ensures: after.row == row
+  ensures: col + width < screen.cols ==> after.col == col + width && !after.pending
+  ensures: col + width == screen.cols ==> after.col == screen.cols - 1 && after.pending

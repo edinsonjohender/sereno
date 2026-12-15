@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = ["impl", "engine", "shell"]
+
+# The shell draws every glyph on the processor: unoptimised it is too slow to type in.
+[profile.dev]
+opt-level = 2
